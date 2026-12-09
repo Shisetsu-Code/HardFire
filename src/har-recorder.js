@@ -1,4 +1,6 @@
 'use strict';
+const { PageConnection } = require('./page-connection');
+const { boundedOperation } = require('./browser-operation');
 
 const TEXTUAL_TYPES = new Set(['Document', 'XHR', 'Fetch', 'Other']);
 const PROTOCOL_BODY_LIMIT = 64 * 1024 * 1024;
@@ -717,6 +719,7 @@ class HarRecorder {
     this.maxProtocolBodyBytes =
       options.maxProtocolBodyBytes ?? PROTOCOL_BODY_LIMIT;
     this.stopDrainMs = options.stopDrainMs ?? 1500;
+    this.commandTimeoutMs = options.commandTimeoutMs ?? 15000;
     this.quietWindowMs = options.quietWindowMs ?? 200;
     this.onUpdate = typeof options.onUpdate === 'function' ? options.onUpdate : () => {};
     this._messageListener = (_event, method, params, sessionId) =>
@@ -770,14 +773,14 @@ class HarRecorder {
       sessionId === null ||
       sessionId === ''
     ) {
-      return dbg.sendCommand(method, params);
+      return boundedOperation(()=>dbg.sendCommand(method, params),{timeoutMs:this.commandTimeoutMs,code:'cdp_timeout',details:{method,outcome_unknown:true}});
     }
 
-    return dbg.sendCommand(
+    return boundedOperation(()=>dbg.sendCommand(
       method,
       params,
       sessionId
-    );
+    ),{timeoutMs:this.commandTimeoutMs,code:'cdp_timeout',details:{method,outcome_unknown:true}});
   }
 
   async start() {
@@ -793,6 +796,7 @@ class HarRecorder {
     const dbg = this.webContents.debugger;
 
     try {
+      this.releaseConnection = PageConnection.for(this.webContents).acquire();
       if (!dbg.isAttached()) {
         dbg.attach();
         this.ownsDebugger = true;
@@ -811,6 +815,8 @@ class HarRecorder {
       this.cdpAvailable = false;
       this.cdpError = error?.message || String(error);
       this.recording = false;
+      this.releaseConnection?.();
+      this.releaseConnection = null;
 
       this.networkTap?.unregister(this.webContents.id, this);
 
@@ -848,7 +854,7 @@ class HarRecorder {
     this.onUpdate();
 
     try {
-      await dbg.sendCommand('Target.setAutoAttach', {
+      await this._sendCommand('Target.setAutoAttach', {
         autoAttach: true,
         waitForDebuggerOnStart: false,
         flatten: true
@@ -925,7 +931,7 @@ class HarRecorder {
 
     if (dbg.isAttached() && this.ownsDebugger) {
       try {
-        await dbg.sendCommand('Network.disable');
+        await this._sendCommand('Network.disable');
       } catch {}
       try {
         dbg.detach();
@@ -934,6 +940,8 @@ class HarRecorder {
 
     this.cdpAvailable = false;
     this.stopping = false;
+    this.releaseConnection?.();
+    this.releaseConnection = null;
     this.onUpdate();
     return this.toJSON();
   }

@@ -1,0 +1,2 @@
+import {Client} from '@modelcontextprotocol/sdk/client/index.js';import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+const c=new Client({name:'nolimit-validation',version:'1'});await c.connect(new StreamableHTTPClientTransport(new URL('http://127.0.0.1:8765/mcp')));const name=process.argv[2],args=JSON.parse(process.argv[3]||'{}');try{const r=await c.callTool({name,arguments:args});console.log(JSON.stringify(r));}finally{await c.close();}

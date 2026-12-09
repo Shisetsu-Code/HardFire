@@ -1,0 +1,1 @@
+import fs from 'node:fs';const base=process.env.USERPROFILE+'/.hardfire/fuzzer/nolimit-city/834e41c6-9454-40b1-9208-2e3609dbd254/';const r=JSON.parse(fs.readFileSync(base+'result.json'));console.log(JSON.stringify({pending:r.result.pending,observations:r.result.observations.map(o=>({traffic:o.traffic,family:o.family,controls:o.controls.map(c=>({key:c.key,labels:c.labels}))}))}));

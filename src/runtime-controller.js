@@ -1,6 +1,7 @@
 'use strict';
 
 const { buildRuntimePatch } = require('./runtime-patch');
+const { boundedOperation } = require('./browser-operation');
 
 class RuntimeController {
   constructor(webContents, getState, onUpdate = () => {}) {
@@ -51,17 +52,17 @@ class RuntimeController {
       sessionId === null ||
       sessionId === ''
     ) {
-      return dbg.sendCommand(
+      return boundedOperation(()=>dbg.sendCommand(
         method,
         params
-      );
+      ),{code:'cdp_timeout',details:{method,outcome_unknown:true}});
     }
 
-    return dbg.sendCommand(
+    return boundedOperation(()=>dbg.sendCommand(
       method,
       params,
       sessionId
-    );
+    ),{code:'cdp_timeout',details:{method,outcome_unknown:true}});
   }
 
   _wsKey(requestId, sessionId) {
@@ -133,7 +134,7 @@ class RuntimeController {
       await this._installInSession(null);
       await this._enableNetwork(null);
 
-      await dbg.sendCommand('Target.setAutoAttach', {
+      await this._sendCommand('Target.setAutoAttach', {
         autoAttach: true,
         waitForDebuggerOnStart: false,
         flatten: true

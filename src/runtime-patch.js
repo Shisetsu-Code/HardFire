@@ -15,6 +15,11 @@ function buildRuntimePatch(initialSpeed = 1, keepActive = true) {
     return;
   }
 
+  // Fresh 1x documents must retain native timing, animation and visibility APIs.
+  // Some game engines cannot initialize when these functions are wrapped.
+  // Explicit acceleration still installs the runtime through the normal refresh.
+  if (INITIAL_SPEED === 1) return;
+
   window.__HAR_BROWSER_RUNTIME_V2__ = true;
   window.__HAR_BROWSER_KEEP_ACTIVE__ = INITIAL_KEEP_ACTIVE;
   window.__HAR_BROWSER_SPEED__ = INITIAL_SPEED;
