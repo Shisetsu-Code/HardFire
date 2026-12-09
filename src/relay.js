@@ -20,7 +20,8 @@ function validate(input) {
   const cookies = [];
   for (const [k, v] of Object.entries(headers)) {
     if (k.toLowerCase() === 'cookie') { if (String(v).trim()) cookies.push({ url: target.href, cookie: String(v), pairs: true }); continue; }
-    if (!FORBIDDEN.has(k.toLowerCase())) clean[k] = String(v);
+    // Chromium sets the Sec-Fetch-* / Sec-CH-* headers itself and refuses them from callers.
+    if (!FORBIDDEN.has(k.toLowerCase()) && !/^sec-(fetch|ch)-/i.test(k)) clean[k] = String(v);
   }
   if (!Array.isArray(set_cookies)) throw relayError('set_cookies must be an array', 'bad_cookies');
   for (const item of set_cookies) {
@@ -109,9 +110,10 @@ function netFetch(net, ses, url, init) {
   return new Promise((resolve, reject) => {
     let done = false;
     const finish = (fn, value) => { if (!done) { done = true; fn(value); } };
-    const originHeader = Object.entries(init.headers || {}).find(([k]) => k.toLowerCase() === 'origin');
-    let origin = originHeader ? String(originHeader[1]) : undefined;
-    if (!origin) { try { origin = new URL(url).origin; } catch {} }
+    // The request initiator is the target's own origin, so Chromium's CORP/CORB
+    // checks treat it as same-origin; an explicit Origin header is still sent.
+    let origin;
+    try { origin = new URL(url).origin; } catch {}
     const req = net.request({ url, method: init.method, session: ses, useSessionCookies: true, redirect: 'manual', origin });
     for (const [k, v] of Object.entries(init.headers || {})) req.setHeader(k, v);
     const noBody = status => [101, 204, 205, 304].includes(status);
