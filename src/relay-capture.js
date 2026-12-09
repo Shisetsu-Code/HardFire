@@ -10,7 +10,8 @@
 function captureError(message, code) { return Object.assign(new Error(message), { code }); }
 
 async function capture(controller, input) {
-  const { tab_id, url, url_contains, method = 'POST', timeout_ms = 45000 } = input || {};
+  const { tab_id, url, url_contains, method = 'POST', timeout_ms = 45000, count = 1 } = input || {};
+  const wanted = Math.min(Math.max(Number(count) || 1, 1), 5);
   let target;
   try { target = new URL(url); } catch { throw captureError('url must be absolute', 'bad_url'); }
   if (target.protocol !== 'https:') throw captureError('url must be HTTPS', 'bad_url');
@@ -23,6 +24,7 @@ async function capture(controller, input) {
   if (!dbg.isAttached()) { dbg.attach('1.3'); attachedHere = true; }
   const ms = Math.min(Math.max(Number(timeout_ms) || 45000, 5000), 120000);
   const pending = new Map();
+  const finished = [];
   let done = false;
   try {
     await dbg.sendCommand('Network.enable', { maxPostDataSize: 1024 * 1024 });
@@ -32,14 +34,14 @@ async function capture(controller, input) {
         if (done) return;
         done = true; clearTimeout(timer); dbg.removeListener('message', onMessage); fn(value);
       }
-      async function onMessage(_event, name, params) {
+      async function onMessage(_event, name, params, sessionId) {
         try {
           if (name === 'Network.requestWillBeSent') {
             const r = params.request;
-            if (r.method === verb && r.url.includes(url_contains) && pending.size === 0) {
+            if (r.method === verb && r.url.includes(url_contains) && pending.size < wanted) {
               let post = r.postData;
               if (post === undefined && r.hasPostData) {
-                post = (await dbg.sendCommand('Network.getRequestPostData', { requestId: params.requestId }).catch(() => ({}))).postData;
+                post = (await dbg.sendCommand('Network.getRequestPostData', { requestId: params.requestId }, sessionId || undefined).catch(() => ({}))).postData;
               }
               pending.set(params.requestId, { request: { url: r.url, method: r.method, headers: r.headers, post_data: post ?? null } });
             }
@@ -47,9 +49,10 @@ async function capture(controller, input) {
             pending.get(params.requestId).response = { status: params.response.status, headers: params.response.headers };
           } else if (name === 'Network.loadingFinished' && pending.has(params.requestId)) {
             const entry = pending.get(params.requestId);
-            const body = await dbg.sendCommand('Network.getResponseBody', { requestId: params.requestId });
+            const body = await dbg.sendCommand('Network.getResponseBody', { requestId: params.requestId }, sessionId || undefined);
             entry.response = { ...(entry.response || {}), body: body.body, base64: Boolean(body.base64Encoded) };
-            finish(resolve, entry);
+            finished.push(entry);
+            if (finished.length >= wanted) finish(resolve, { ...finished[0], all: finished });
           } else if (name === 'Network.loadingFailed' && pending.has(params.requestId)) {
             finish(reject, captureError(`matching request failed: ${params.errorText}`, 'request_failed'));
           }
