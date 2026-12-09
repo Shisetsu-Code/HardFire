@@ -114,7 +114,10 @@ function netFetch(net, ses, url, init) {
     // checks treat it as same-origin; an explicit Origin header is still sent.
     let origin;
     try { origin = new URL(url).origin; } catch {}
-    const req = net.request({ url, method: init.method, session: ses, useSessionCookies: true, redirect: 'manual', origin });
+    // An explicit cross-site Referer is only accepted with an unsafe-url policy.
+    const hasReferer = Object.keys(init.headers || {}).some(k => k.toLowerCase() === 'referer');
+    const req = net.request({ url, method: init.method, session: ses, useSessionCookies: true, redirect: 'manual', origin,
+      ...(hasReferer ? { referrerPolicy: 'unsafe-url' } : {}) });
     for (const [k, v] of Object.entries(init.headers || {})) req.setHeader(k, v);
     const noBody = status => [101, 204, 205, 304].includes(status);
     if (init.signal) init.signal.addEventListener('abort', () => { if (!done) { try { req.abort(); } catch {} finish(reject, Object.assign(new Error('aborted'), { name: 'AbortError' })); } });
