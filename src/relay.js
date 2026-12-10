@@ -190,6 +190,11 @@ async function handleRelayHttp(controller, req, res, json, pathname = '/relay') 
       }
     }
     if (pathname === '/relay/capture') return json(res, 200, await require('./relay-capture').capture(controller, input));
+    if (pathname === '/relay/cookies') {
+      // Cookies of one tab's isolated session, to reuse a session a person opened.
+      const ses = controller.tabs.resolve(input.tab_id).view.webContents.session;
+      return json(res, 200, { cookies: await ses.cookies.get({}) });
+    }
     if (pathname !== '/relay') {
       const route = require('./relay-ws').ROUTES[pathname];
       if (!route) return json(res, 404, { error: 'not found', code: 'not_found' });

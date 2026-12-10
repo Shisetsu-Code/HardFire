@@ -230,7 +230,7 @@ async function startLocalMcp(controller, options = {}) {
         json(res, 200, { ok: true, service: 'hardfire-local-mcp', endpoint: `http://${host}:${port}/mcp` });
         return;
       }
-      if (url.pathname === '/relay' || url.pathname === '/relay/runner-tab' || url.pathname.startsWith('/relay/ws/') || url.pathname === '/relay/capture') {
+      if (url.pathname === '/relay' || url.pathname === '/relay/runner-tab' || url.pathname.startsWith('/relay/ws/') || url.pathname === '/relay/capture' || url.pathname === '/relay/cookies') {
         await handleRelayHttp(controller, req, res, json, url.pathname);
         return;
       }

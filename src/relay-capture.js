@@ -10,7 +10,7 @@
 function captureError(message, code) { return Object.assign(new Error(message), { code }); }
 
 async function capture(controller, input) {
-  const { tab_id, url, url_contains, method = 'POST', timeout_ms = 45000, count = 1 } = input || {};
+  const { tab_id, url, url_contains, method = 'POST', timeout_ms = 45000, count = 1, status } = input || {};
   const wanted = Math.min(Math.max(Number(count) || 1, 1), 5);
   let target;
   try { target = new URL(url); } catch { throw captureError('url must be absolute', 'bad_url'); }
@@ -38,7 +38,7 @@ async function capture(controller, input) {
         try {
           if (name === 'Network.requestWillBeSent') {
             const r = params.request;
-            if (r.method === verb && r.url.includes(url_contains) && pending.size < wanted) {
+            if ((verb === 'ANY' || r.method === verb) && r.url.includes(url_contains) && pending.size < wanted) {
               let post = r.postData;
               if (post === undefined && r.hasPostData) {
                 post = (await dbg.sendCommand('Network.getRequestPostData', { requestId: params.requestId }, sessionId || undefined).catch(() => ({}))).postData;
@@ -46,7 +46,9 @@ async function capture(controller, input) {
               pending.set(params.requestId, { request: { url: r.url, method: r.method, headers: r.headers, post_data: post ?? null } });
             }
           } else if (name === 'Network.responseReceived' && pending.has(params.requestId)) {
-            pending.get(params.requestId).response = { status: params.response.status, headers: params.response.headers };
+            // With `status`, a non-matching answer (a challenge page, a 403) is skipped and the wait goes on.
+            if (status !== undefined && params.response.status !== Number(status)) pending.delete(params.requestId);
+            else pending.get(params.requestId).response = { status: params.response.status, headers: params.response.headers };
           } else if (name === 'Network.loadingFinished' && pending.has(params.requestId)) {
             const entry = pending.get(params.requestId);
             const body = await dbg.sendCommand('Network.getResponseBody', { requestId: params.requestId }, sessionId || undefined);
