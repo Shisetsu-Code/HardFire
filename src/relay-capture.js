@@ -51,7 +51,8 @@ async function capture(controller, input) {
             else pending.get(params.requestId).response = { status: params.response.status, headers: params.response.headers };
           } else if (name === 'Network.loadingFinished' && pending.has(params.requestId)) {
             const entry = pending.get(params.requestId);
-            const body = await dbg.sendCommand('Network.getResponseBody', { requestId: params.requestId }, sessionId || undefined);
+            // Some bodies (documents in other-process iframes) cannot be read; the match still counts.
+            const body = await dbg.sendCommand('Network.getResponseBody', { requestId: params.requestId }, sessionId || undefined).catch(() => ({ body: null, base64Encoded: false }));
             entry.response = { ...(entry.response || {}), body: body.body, base64: Boolean(body.base64Encoded) };
             finished.push(entry);
             if (finished.length >= wanted) finish(resolve, { ...finished[0], all: finished });
