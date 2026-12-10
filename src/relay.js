@@ -161,6 +161,31 @@ function readJson(req, limit = 24 * 1024 * 1024) {
   });
 }
 
+// in_page: the request is made by the tab's own page (its main frame), as the
+// game client does, for sites that only accept the page's own requests.
+async function pageFetch(controller, input) {
+  const q = validate(input);
+  const wc = controller.tabs.resolve(input.tab_id).view.webContents;
+  // frame_contains: run inside the frame whose address contains it (the game's iframe), else the main frame.
+  let frame = wc.mainFrame;
+  if (input.frame_contains) {
+    frame = wc.mainFrame.framesInSubtree.find(f => f.url.includes(String(input.frame_contains)));
+    if (!frame) throw relayError('frame not found', 'bad_frame');
+  }
+  const script = `(async () => {
+    const r = await fetch(${JSON.stringify(q.url)}, {method: ${JSON.stringify(q.method)}, headers: ${JSON.stringify(q.headers)},
+      body: ${q.body ? JSON.stringify(q.body.toString('utf8')) : 'undefined'}, credentials: ${JSON.stringify(input.credentials || 'same-origin')}, redirect: 'manual'});
+    const buf = new Uint8Array(await r.arrayBuffer());
+    let bin = ''; for (let i = 0; i < buf.length; i += 32768) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 32768));
+    return {status: r.status, headers: Object.fromEntries(r.headers.entries()), body_b64: btoa(bin)};
+  })()`;
+  const out = await Promise.race([
+    frame.executeJavaScript(script, true),
+    new Promise((_, reject) => setTimeout(() => reject(relayError('page fetch timeout', 'timeout')), q.timeout)),
+  ]).catch(error => { throw error.code ? error : relayError(`page fetch failed: ${error.message}`, 'fetch_failed'); });
+  return { status: out.status, url: q.url, headers: out.headers, set_cookie: [], body_b64: out.body_b64, truncated: false };
+}
+
 // Manejador para POST /relay del servidor local.
 async function handleRelayHttp(controller, req, res, json, pathname = '/relay') {
   if (req.headers.origin) return json(res, 403, { error: 'relay is for local clients only', code: 'origin_forbidden' });
@@ -200,7 +225,7 @@ async function handleRelayHttp(controller, req, res, json, pathname = '/relay') 
       if (!route) return json(res, 404, { error: 'not found', code: 'not_found' });
       return json(res, 200, await route(controller, input));
     }
-    const result = await relay(tabFetch(controller, input.tab_id), input);
+    const result = input.in_page ? await pageFetch(controller, input) : await relay(tabFetch(controller, input.tab_id), input);
     json(res, 200, result);
   } catch (error) {
     const status = error.code === 'tab_not_found' ? 404 : ['timeout'].includes(error.code) ? 504 : ['fetch_failed', 'ws_open_failed', 'ws_send_failed', 'request_failed', 'navigation_failed'].includes(error.code) ? 502 : 400;
